@@ -33,9 +33,22 @@ function Dashboard({ usuarioLogado, setUsuarioLogado }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const maiorIdAtual = medicamentos.reduce(
+      (maiorId, medicamento) => {
+        const idNumerico = Number(medicamento.id) || 0;
+        return Math.max(maiorId, idNumerico);
+      },
+      0
+    );
+
+    const proximoId = maiorIdAtual + 1;
+
     const novoRemedio = {
-      id: idEditando || Date.now(),
-      nome, frequencia, horario, capsulas: parseInt(capsulas)
+      id: idEditando || proximoId,
+      nome,
+      frequencia,
+      horario,
+      capsulas: parseInt(capsulas)
     };
 
     if (idEditando) {

@@ -1,38 +1,51 @@
 import { useState } from 'react';
 import pillImg from '../assets/pill.png';
+import { supabase } from '../supabase';
 
-function Login({ setUsuarioLogado }) {
+function Login() {
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
 
-  const obterUsuarios = () => JSON.parse(localStorage.getItem('usuariosDb')) || {};
+  const handleEntrar = async () => {
+    if (!email || !senha) {
+      alert('Preencha e-mail e senha.');
+      return;
+    }
 
-  const handleEntrar = () => {
-    if (!email || !senha) return alert("Por favor, preencha o e-mail e a senha.");
-    
-    let usuarios = obterUsuarios();
-    if (!usuarios[email]) return alert("E-mail não encontrado. Clique em 'Criar Nova Conta'.");
-    if (usuarios[email].senha !== senha) return alert("❌ Senha incorreta. Tente novamente.");
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password: senha
+    });
 
-    localStorage.setItem('usuarioLogado', email);
-    localStorage.setItem('usuarioNome', usuarios[email].nome || email);
-    setUsuarioLogado(email);
+    if (error) {
+      alert('E-mail ou senha inválidos.');
+      return;
+    }
   };
 
-  const handleCadastrar = () => {
-    if (!nome || !email || !senha) return alert("Por favor, preencha seu Nome, e-mail e senha para criar a conta.");
+  const handleCadastrar = async () => {
+    if (!nome || !email || !senha) {
+      alert('Preencha nome, e-mail e senha.');
+      return;
+    }
 
-    let usuarios = obterUsuarios();
-    if (usuarios[email]) return alert("Este e-mail já existe! Clique em 'Entrar'.");
+    const { error } = await supabase.auth.signUp({
+      email,
+      password: senha,
+      options: {
+        data: {
+          full_name: nome
+        }
+      }
+    });
 
-    usuarios[email] = { senha, nome };
-    localStorage.setItem('usuariosDb', JSON.stringify(usuarios));
-    localStorage.setItem('usuarioLogado', email);
-    localStorage.setItem('usuarioNome', nome);
-    
-    alert("Conta criada com sucesso!");
-    setUsuarioLogado(email);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    alert('Conta criada com sucesso!');
   };
 
   return (
