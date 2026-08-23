@@ -2,18 +2,18 @@ import { useEffect, useState } from 'react';
 import pillImg from '../../assets/pill.png';
 import { supabase } from '../../supabase';
 
-function PacienteDashboard({ profile, usuarioLogado }) {
-  const chaveBanco = `remedios_${usuarioLogado}`;
-
-  const [medicamentos, setMedicamentos] = useState(
-    () => JSON.parse(localStorage.getItem(chaveBanco)) || []
-  );
+function PacienteDashboard({ profile }) {
+  const [medicamentos, setMedicamentos] = useState([]);
 
   const [idEditando, setIdEditando] = useState(null);
 
   const [nome, setNome] = useState('');
+  const [doseAmount, setDoseAmount] = useState('');
+  const [doseUnit, setDoseUnit] = useState('');
   const [frequencia, setFrequencia] = useState('8');
   const [horario, setHorario] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [capsulas, setCapsulas] = useState('');
   const [agora, setAgora] = useState(new Date());
 
@@ -26,11 +26,25 @@ function PacienteDashboard({ profile, usuarioLogado }) {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(
-      chaveBanco,
-      JSON.stringify(medicamentos)
-    );
-  }, [medicamentos, chaveBanco]);
+    async function buscarMedicamentos() {
+      const { data, error } = await supabase
+        .from('medications')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error(
+          'Erro ao buscar medicamentos:',
+          error
+        );
+        return;
+      }
+
+      setMedicamentos(data);
+    }
+
+    buscarMedicamentos();
+  }, []);
 
   const sairDoSistema = async () => {
     const { error } = await supabase.auth.signOut();
@@ -40,92 +54,151 @@ function PacienteDashboard({ profile, usuarioLogado }) {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    const maiorIdAtual = medicamentos.reduce(
-        (maiorId, medicamento) => {
-        const idNumerico = Number(medicamento.id) || 0;
-        return Math.max(maiorId, idNumerico);
-        },
-        0
-    );
-
-    const proximoId = maiorIdAtual + 1;
-
-    const novoRemedio = {
-        id: idEditando || proximoId,
-        nome,
-        frequencia,
-        horario,
-        capsulas: Number(capsulas)
-    };
-
     if (idEditando) {
-      setMedicamentos(
-        medicamentos.map((medicamento) =>
+      const {
+        data: medicamentoAtualizado,
+        error
+      } = await supabase
+        .from('medications')
+        .update({
+          name: nome.trim(),
+          dose_amount: Number(doseAmount),
+          dose_unit: doseUnit.trim(),
+          frequency_hours: Number(frequencia),
+          first_dose_time: horario,
+          start_date: startDate,
+          end_date: endDate || null,
+          stock_quantity: Number(capsulas)
+        })
+        .eq('id', idEditando)
+        .select()
+        .single();
+
+      if (error) {
+        console.error(
+          'Erro ao atualizar medicamento:',
+          error
+        );
+
+        alert(
+          'Não foi possível atualizar o medicamento.'
+        );
+
+        return;
+      }
+
+      setMedicamentos((medicamentosAtuais) =>
+        medicamentosAtuais.map((medicamento) =>
           medicamento.id === idEditando
-            ? novoRemedio
+            ? medicamentoAtualizado
             : medicamento
         )
       );
+
+      alert('Medicamento atualizado com sucesso!');
 
       cancelarEdicao();
       return;
     }
 
-    setMedicamentos([
-      ...medicamentos,
-      novoRemedio
+  const {
+    data: medicamentoCriado,
+    error
+  } = await supabase
+    .from('medications')
+    .insert({
+      patient_id: profile.id,
+      name: nome.trim(),
+      dose_amount: Number(doseAmount),
+      dose_unit: doseUnit.trim(),
+      frequency_hours: Number(frequencia),
+      first_dose_time: horario,
+      start_date: startDate,
+      end_date: endDate || null,
+      stock_quantity: Number(capsulas)
+    })
+    .select()
+    .single();
+
+    if (error) {
+      console.error(
+        'Erro ao cadastrar medicamento:',
+        error
+      );
+
+      alert(
+        'Não foi possível cadastrar o medicamento. Veja o Console para identificar o erro.'
+      );
+
+      return;
+    }
+
+    setMedicamentos((medicamentosAtuais) => [
+      medicamentoCriado,
+      ...medicamentosAtuais
     ]);
 
+    alert('Medicamento cadastrado com sucesso!');
+
     setNome('');
+    setDoseAmount('');
+    setDoseUnit('');
     setHorario('');
+    setStartDate('');
+    setEndDate('');
     setCapsulas('');
     setFrequencia('8');
   };
 
-  const tomarRemedio = (id) => {
-    setMedicamentos(
-      medicamentos.map((med) => {
-        if (med.id === id && med.capsulas > 0) {
-          const agoraStr =
-            `${String(agora.getHours()).padStart(2, '0')}:` +
-            `${String(agora.getMinutes()).padStart(2, '0')}:` +
-            `${String(agora.getSeconds()).padStart(2, '0')}`;
+    const removerMedicamento = async (id) => {
+      const confirmou = window.confirm(
+        'Tem certeza que deseja excluir este medicamento?'
+      );
 
-          return {
-            ...med,
-            capsulas: med.capsulas - 1,
-            horario: agoraStr
-          };
-        }
+      if (!confirmou) {
+        return;
+      }
 
-        return med;
-      })
-    );
-  };
+      const { error } = await supabase
+        .from('medications')
+        .delete()
+        .eq('id', id);
 
-  const removerMedicamento = (id) => {
-    if (
-      window.confirm(
-        'Tem certeza que deseja excluir este lembrete?'
-      )
-    ) {
+      if (error) {
+        console.error(
+          'Erro ao excluir medicamento:',
+          error
+        );
+
+        alert(
+          'Não foi possível excluir o medicamento. Veja o Console para identificar o erro.'
+        );
+
+        return;
+      }
+
       setMedicamentos(
         medicamentos.filter(
-          (med) => med.id !== id
+          (medicamento) => medicamento.id !== id
         )
       );
-    }
+
+      alert('Medicamento excluído com sucesso!');
   };
 
   const editarMedicamento = (med) => {
-    setNome(med.nome);
-    setFrequencia(med.frequencia);
-    setHorario(med.horario);
-    setCapsulas(med.capsulas);
     setIdEditando(med.id);
+    setNome(med.name);
+    setDoseAmount(String(med.dose_amount));
+    setDoseUnit(med.dose_unit);
+    setFrequencia(String(med.frequency_hours));
+    setHorario(med.first_dose_time);
+    setStartDate(med.start_date);
+    setEndDate(med.end_date || '');
+    setCapsulas(String(med.stock_quantity));
 
     window.scrollTo({
       top: 0,
@@ -136,9 +209,13 @@ function PacienteDashboard({ profile, usuarioLogado }) {
   const cancelarEdicao = () => {
     setIdEditando(null);
     setNome('');
-    setHorario('');
-    setCapsulas('');
+    setDoseAmount('');
+    setDoseUnit('');
     setFrequencia('8');
+    setHorario('');
+    setStartDate('');
+    setEndDate('');
+    setCapsulas('');
   };
 
   const calcularTempoRestante = (
@@ -237,6 +314,35 @@ function PacienteDashboard({ profile, usuarioLogado }) {
         />
 
         <label>
+          Dose:
+        </label>
+
+        <input
+          type="number"
+          step="any"
+          min="0.01"
+          value={doseAmount}
+          onChange={(e) =>
+            setDoseAmount(e.target.value)
+          }
+          required={!idEditando}
+        />
+
+        <label>
+          Unidade da dose:
+        </label>
+
+        <input
+          type="text"
+          value={doseUnit}
+          onChange={(e) =>
+            setDoseUnit(e.target.value)
+          }
+          placeholder="Ex.: mg"
+          required={!idEditando}
+        />
+
+        <label>
           Tomar a cada (horas):
         </label>
 
@@ -272,6 +378,31 @@ function PacienteDashboard({ profile, usuarioLogado }) {
             setHorario(e.target.value)
           }
           required
+        />
+
+        <label>
+          Data de início:
+        </label>
+
+        <input
+          type="date"
+          value={startDate}
+          onChange={(e) =>
+            setStartDate(e.target.value)
+          }
+          required={!idEditando}
+        />
+
+        <label>
+          Data final (opcional):
+        </label>
+
+        <input
+          type="date"
+          value={endDate}
+          onChange={(e) =>
+            setEndDate(e.target.value)
+          }
         />
 
         <label>
@@ -332,21 +463,28 @@ function PacienteDashboard({ profile, usuarioLogado }) {
               key={med.id}
               className="card"
             >
-              <h3>{med.nome}</h3>
+              <h3>{med.name}</h3>
 
               <div className="card-details">
                 <p>
                   <strong>
+                    Dose:
+                  </strong>{' '}
+                  {med.dose_amount} {med.dose_unit}
+                </p>
+
+                <p>
+                  <strong>
                     Frequência:
                   </strong>{' '}
-                  A cada {med.frequencia}h
+                  A cada {med.frequency_hours}h
                 </p>
 
                 <p>
                   <strong>
                     Horário dose:
                   </strong>{' '}
-                  {med.horario
+                  {med.first_dose_time
                     .split(':')
                     .slice(0, 2)
                     .join(':')}
@@ -356,7 +494,7 @@ function PacienteDashboard({ profile, usuarioLogado }) {
                   <strong>
                     Estoque:
                   </strong>{' '}
-                  {med.capsulas} unidades
+                  {med.stock_quantity} unidades
                 </p>
               </div>
 
@@ -364,22 +502,21 @@ function PacienteDashboard({ profile, usuarioLogado }) {
                 ⏳ Próxima dose em:{' '}
                 <span>
                   {calcularTempoRestante(
-                    med.horario,
-                    Number(med.frequencia)
+                    med.first_dose_time,
+                    med.frequency_hours
                   )}
                 </span>
               </div>
 
-              {med.capsulas <= 5 &&
-                med.capsulas > 0 && (
+              {med.stock_quantity <= 5 &&
+                med.stock_quantity > 0 && (
                   <div className="alerta-estoque">
-                    ⚠️ Atenção: Restam
-                    apenas {med.capsulas}{' '}
-                    cápsulas!
+                    ⚠️ Atenção: Restam apenas{' '}
+                    {med.stock_quantity} cápsulas!
                   </div>
                 )}
 
-              {med.capsulas === 0 && (
+              {med.stock_quantity === 0 && (
                 <div
                   className="alerta-estoque"
                   style={{
@@ -387,19 +524,14 @@ function PacienteDashboard({ profile, usuarioLogado }) {
                     color: '#fff'
                   }}
                 >
-                  🚨 Acabou! Você precisa
-                  comprar mais.
+                  🚨 Acabou! Você precisa comprar mais.
                 </div>
               )}
 
               <button
                 className="btn-tomar"
-                onClick={() =>
-                  tomarRemedio(med.id)
-                }
-                disabled={
-                  med.capsulas === 0
-                }
+                disabled
+                title="Registro de dose será conectado ao Supabase em uma próxima etapa."
               >
                 Registrar Dose
               </button>
@@ -417,9 +549,7 @@ function PacienteDashboard({ profile, usuarioLogado }) {
                 <button
                   className="btn-excluir"
                   onClick={() =>
-                    removerMedicamento(
-                      med.id
-                    )
+                    removerMedicamento(med.id)
                   }
                 >
                   Excluir
